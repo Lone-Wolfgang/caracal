@@ -66,6 +66,11 @@ def resolve_coords(a, b):
 # still places it "above the Clovelly Golf Course", which the earlier export had.
 LOCATION_FIXES = {5: "Clovelly Golf Course"}
 
+# The Urban Caracal Project began collecting sightings in 2015. A few rows are
+# dated earlier (old sightings reported later, or mistyped years); they are left
+# out of the output and listed in the quality report so they can be checked.
+PROJECT_START_YEAR = 2015
+
 
 def load_park():
     """Terrestrial TMNP polygons as one prepared geometry for point-in-polygon.
@@ -243,6 +248,9 @@ def main():
         }
         records.append(rec)
 
+    before_start = [r for r in records if r["year"] is not None and r["year"] < PROJECT_START_YEAR]
+    records = [r for r in records if not (r["year"] is not None and r["year"] < PROJECT_START_YEAR)]
+
     # --- QA: coordinate collisions -------------------------------------------
     # Two unrelated sightings sharing a coordinate to 6 decimal places is
     # essentially impossible by chance, so these are copy-paste artifacts. We
@@ -281,6 +289,10 @@ def main():
             for r in records if r["date"] is None
         ],
         "coordinate_collisions": collisions,
+        "dropped_before_project_start": [
+            {"id": r["id"], "location": r["location"], "date": r["date"]}
+            for r in before_start
+        ],
         "activity_values_before": int(raw_activities),
         "activity_values_after": len({r["activity"] for r in records if r["activity"]}),
     }
@@ -306,6 +318,7 @@ def main():
     print(f"unresolved coords  {len(unresolved)}")
     print(f"missing coords     {len(qa['missing_coords'])}")
     print(f"missing date       {len(qa['missing_date'])}")
+    print(f"dropped pre-{PROJECT_START_YEAR}    {len(before_start)}")
     print(f"peninsula          {sum(1 for r in records if r['peninsula'])}")
     print(f"elsewhere in SA    {sum(1 for r in records if r['lat'] and not r['peninsula'])}")
     print(f"in TMNP            {qa['in_park']}")

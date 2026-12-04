@@ -790,10 +790,9 @@ function renderTime() {
       ? " " + PARTIAL_YEAR + " is greyed because it is a part year, running only to " + fmtDate(LATEST) + "."
       : "");
 
-  var peakHr = hrs.indexOf(hmax);
-  $("time-lede").innerHTML = withHour.length
-    ? "Of <strong>" + withHour.length.toLocaleString() + "</strong> sightings with a recorded time, the busiest hour is <strong>" +
-      (peakHr < 10 ? "0" + peakHr : peakHr) + ":00</strong>. The twin dawn and dusk peaks are the signature of a crepuscular hunter."
+  var lede = C.hourLede();
+  $("time-lede").innerHTML = lede && withHour.length
+    ? lede + " The twin dawn and dusk peaks are the signature of a crepuscular hunter."
     : "No sightings with a recorded time match these filters.";
 }
 

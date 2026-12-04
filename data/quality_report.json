@@ -1,6 +1,6 @@
 {
-  "total_records": 1638,
-  "with_coords": 1629,
+  "total_records": 1635,
+  "with_coords": 1626,
   "in_park": 823,
   "missing_coords": [
     {
@@ -276,6 +276,23 @@
           "lon": 18.392537
         }
       ]
+    }
+  ],
+  "dropped_before_project_start": [
+    {
+      "id": 1,
+      "location": "Chart Farm",
+      "date": "2008-04-03"
+    },
+    {
+      "id": 2,
+      "location": "Nova Constantia",
+      "date": "2014-04-03"
+    },
+    {
+      "id": 3,
+      "location": "Majik Forest",
+      "date": "2014-07-01"
     }
   ],
   "activity_values_before": 15,

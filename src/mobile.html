@@ -850,9 +850,8 @@ function renderPat() {
     (PARTIAL_YEAR >= S.yrMin && PARTIAL_YEAR <= S.yrMax ? " " + PARTIAL_YEAR + " is greyed: it runs only to " + fmtDate(LATEST) + "." : "");
 
   if (FIL.length) {
-    var peak = hrs.indexOf(hmax);
     $("pat-lede").innerHTML = "<strong>" + plural(FIL.length, "sighting") + "</strong> match your filters." +
-      (withHour.length ? " The busiest hour is <strong>" + pad2(peak) + ":00</strong>." : "");
+      (withHour.length ? " " + C.hourLede() : "");
   }
 }
 

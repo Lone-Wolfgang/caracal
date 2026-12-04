@@ -50,9 +50,9 @@ var S = {
 
 function actsOn() { return Object.keys(S.acts).filter(function (k) { return S.acts[k]; }); }
 
-function pass(r) {
+function pass(r, ignoreHour) {
   if (r.year != null && (r.year < S.yrMin || r.year > S.yrMax)) return false;
-  if (S.hrMin > 0 || S.hrMax < 23) { if (r.hour == null || r.hour < S.hrMin || r.hour > S.hrMax) return false; }
+  if (!ignoreHour && (S.hrMin > 0 || S.hrMax < 23)) { if (r.hour == null || r.hour < S.hrMin || r.hour > S.hrMax) return false; }
   var a = actsOn();
   if (a.length && (!r.activity || a.indexOf(r.activity) < 0)) return false;
   if (S.tag === "tag" && !r.tags) return false;
@@ -80,7 +80,28 @@ function resetFilters() {
   S.yrMin = Y0; S.yrMax = Y1; S.hrMin = 0; S.hrMax = 23;
   S.acts = {}; S.tag = "all"; S.dog = "all"; S.grp = "all"; S.park = "all";
 }
-function filter() { return ALL.filter(pass); }
+function filter() { return ALL.filter(function (r) { return pass(r); }); }
+/* every filter except the hour range: the denominator for hour-of-day text */
+function filterAnyHour() { return ALL.filter(function (r) { return pass(r, true); }); }
+
+/* "Of 1,606 sightings with a recorded time, 188 were recorded between 17:00
+   and 18:00, the busiest hour." The total ignores the hour filter, so clicking
+   an hour bar narrows the second number, never the first. */
+function hourLede() {
+  var timed = filterAnyHour().filter(function (r) { return r.hour != null; });
+  if (!timed.length) return "";
+  var hrs = hourCounts(timed), p2 = function (h) { return (h < 10 ? "0" : "") + h + ":00"; };
+  var lede = "Of <strong>" + timed.length.toLocaleString() + "</strong> sightings with a recorded time, ";
+  if (S.hrMin === 0 && S.hrMax === 23) {
+    var max = Math.max.apply(null, hrs), pk = hrs.indexOf(max);
+    return lede + "<strong>" + max.toLocaleString() + "</strong> were recorded between <strong>" +
+      p2(pk) + "</strong> and " + p2((pk + 1) % 24) + ", the busiest hour.";
+  }
+  var n = 0;
+  for (var h = S.hrMin; h <= S.hrMax; h++) n += hrs[h];
+  return lede + "<strong>" + n.toLocaleString() + "</strong> " + (n === 1 ? "was" : "were") +
+    " recorded between <strong>" + p2(S.hrMin) + "</strong> and " + p2((S.hrMax + 1) % 24) + ".";
+}
 
 /* ---------------- tooltip ---------------- */
 // Pages without a #tip element (mobile) get no hover tooltips at all.
@@ -669,6 +690,7 @@ function notesHTML(o) {
     "<h3>What is missing</h3><ul>" +
     "<li>" + noCoord + " reports have no coordinates and never appear on the map.</li>" +
     "<li>" + noDate + " report has no date.</li>" +
+    "<li>Three reports dated before 2015, when the project began collecting sightings, are left out.</li>" +
     "<li>About one report in fifty has no recorded time, and just under half do not say how many people were present.</li></ul>" +
 
     "<h3>Reading the individual trails</h3>" +
@@ -689,7 +711,7 @@ return {
   PARTIAL_YEAR: PARTIAL_YEAR, ACTS: ACTS, CATS: CATS, S: S,
   css: css, SEQ: SEQ, ORD: ORD, pad2: pad2, fmtDate: fmtDate, esc: esc,
   actsOn: actsOn, pass: pass, isDefault: isDefault, activeCount: activeCount,
-  resetFilters: resetFilters, filter: filter,
+  resetFilters: resetFilters, filter: filter, filterAnyHour: filterAnyHour, hourLede: hourLede,
   showTip: showTip, hideTip: hideTip,
   MapView: MapView, scaleBar: scaleBar, sightingFields: sightingFields,
   drawTrail: drawTrail, trailSpan: trailSpan,
