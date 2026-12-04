@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The browser itself guarantees nothing leaves this computer: no fetches,
+     no form posts, no external scripts, styles, fonts or images. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex, nofollow">
+<title>Rooikat Watch · Data updater</title>
+<style>
+/* tokens: the same palette and type as the map (src/app.html). Fonts fall
+   back to system faces: this page loads nothing from the network. */
+:root {
+  --f-display: "Cabin", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --f-ui: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --f-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ground: #f4f4f2; --panel: #ffffff; --panel-2: #f7f7f5; --panel-3: #ededea;
+  --line: #e4e4e1; --line-2: #c9c9c5;
+  --ink: #272727; --ink-2: #5b5a58; --ink-3: #7e7d7c;
+  --accent: #dc6732; --accent-ink: #b34a1c; --accent-wash: rgba(220, 103, 50, 0.13);
+  --on-accent: #ffffff;
+  --park-line: #4f8a63; --ok-wash: rgba(79, 138, 99, .12);
+  --bad: #b3261e; --bad-wash: rgba(179, 38, 30, .09);
+  --focus: #b34a1c;
+  --shadow: 0 1px 2px rgba(39,39,39,.06), 0 6px 20px rgba(39,39,39,.07);
+  --radius: 5px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #171614; --panel: #1c1a18; --panel-2: #24221f; --panel-3: #2d2a27;
+    --line: #34312d; --line-2: #4a4640;
+    --ink: #f1efec; --ink-2: #a9a5a0; --ink-3: #7e7a75;
+    --accent: #e26d38; --accent-ink: #ff9a6b; --accent-wash: rgba(226,109,56,.18);
+    --on-accent: #1a0d05;
+    --park-line: #6fa883; --ok-wash: rgba(111, 168, 131, .14);
+    --bad: #ff8a80; --bad-wash: rgba(255, 138, 128, .1);
+    --focus: #ff9a6b;
+    --shadow: 0 1px 2px rgba(0,0,0,.45), 0 6px 22px rgba(0,0,0,.38);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--ground); color: var(--ink);
+  font-family: var(--f-ui); font-size: 14px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+button { font: inherit; cursor: pointer; }
+a { color: var(--accent-ink); }
+code, .mono { font-family: var(--f-data); font-size: 12.5px; }
+
+.masthead {
+  display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap;
+  padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.masthead h1 {
+  font-family: var(--f-display); font-weight: 700; font-size: 18px;
+  margin: 0; letter-spacing: .07em; text-transform: uppercase;
+}
+.gloss {
+  font-size: 9.5px; color: var(--ink-3); font-family: var(--f-display);
+  text-transform: uppercase; letter-spacing: .17em; font-weight: 500;
+}
+main { max-width: 900px; margin: 0 auto; padding: 22px 20px 60px; }
+h2 {
+  font-family: var(--f-display); font-size: 11px; font-weight: 600; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--ink-2); margin: 28px 0 10px;
+}
+h3 { font-family: var(--f-display); font-size: 14px; margin: 18px 0 6px; }
+p { margin: 0 0 10px; }
+.lede { font-size: 15px; max-width: 70ch; }
+.muted { color: var(--ink-3); }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 16px 18px;
+}
+ol.steps { margin: 0; padding-left: 22px; }
+ol.steps li { margin: 4px 0; }
+ol.steps li.now { font-weight: 600; }
+
+.drop {
+  display: block; border: 2px dashed var(--line-2); border-radius: var(--radius);
+  background: var(--panel); padding: 30px 20px; text-align: center; cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-wash); }
+.drop strong { font-family: var(--f-display); font-size: 16px; display: block; margin-bottom: 4px; }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.reassure { margin-top: 8px; color: var(--ink-2); font-size: 13px; }
+
+.banner { border-radius: var(--radius); padding: 12px 16px; margin: 14px 0; border: 1px solid; }
+.banner.ok   { background: var(--ok-wash);  border-color: var(--park-line); }
+.banner.warn { background: var(--accent-wash); border-color: var(--accent); }
+.banner.bad  { background: var(--bad-wash); border-color: var(--bad); }
+.banner h3 { margin-top: 0; }
+.banner ul { margin: 6px 0 0; padding-left: 20px; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 1px;
+         background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.stat { background: var(--panel); padding: 10px 12px; }
+.stat dt { font-family: var(--f-display); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase;
+           color: var(--ink-3); font-weight: 500; }
+.stat dd { margin: 0; font-family: var(--f-data); font-size: 17px; font-weight: 500;
+           font-variant-numeric: tabular-nums; }
+
+details.q { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+            margin: 8px 0; }
+details.q > summary { padding: 10px 14px; cursor: pointer; display: flex; gap: 10px; align-items: baseline; }
+details.q > summary .n { font-family: var(--f-data); font-weight: 600; min-width: 2.5em; }
+details.q > summary .tag { margin-left: auto; font-size: 11px; font-family: var(--f-display);
+                           text-transform: uppercase; letter-spacing: .08em; }
+details.q.warn > summary .tag { color: var(--accent-ink); }
+details.q .body { padding: 0 14px 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--f-display); font-weight: 600; font-size: 11px; letter-spacing: .05em;
+     text-transform: uppercase; color: var(--ink-3); }
+td.num { font-family: var(--f-data); font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.group-start td { border-top: 2px solid var(--line-2); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: var(--radius);
+  background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 15px;
+  padding: 10px 20px;
+}
+.btn[disabled] { background: var(--panel-3); color: var(--ink-3); cursor: not-allowed; }
+.hidden { display: none !important; }
+.kbd { font-family: var(--f-data); background: var(--panel-3); border-radius: 3px; padding: 0 4px; }
+</style>
+
+<header class="masthead">
+  <h1>Rooikat Watch</h1><span class="gloss">Data updater · staff only</span>
+</header>
+
+<main>
+  <p class="lede">This page refreshes the sightings data behind the <strong>Rooikat Watch map</strong>
+  that is embedded on the organization's website. You make a new data file here, then upload it to GitHub.
+  <strong>The website updates on its own</strong> a few minutes after that upload (step 4): there is
+  nothing to change on the website itself.</p>
+
+  <div class="card">
+    <ol class="steps" id="steps">
+      <li data-step="1">Drop the new spreadsheet export (<code>.xlsx</code>) below. It is processed here, on this computer.</li>
+      <li data-step="2">Read the summary and the warnings, if any.</li>
+      <li data-step="3">Click <strong>Download</strong>. This saves one file, <code>sightings.json</code>.</li>
+      <li data-step="4">On GitHub, upload <code>sightings.json</code> into the <code>data</code> folder and commit.</li>
+      <li data-step="5">GitHub rebuilds and publishes the map. Nothing else to do.</li>
+    </ol>
+  </div>
+
+  <h2>1 · The spreadsheet</h2>
+  <label class="drop" id="drop">
+    <strong>Drop sightings.xlsx here</strong>
+    <span>or click to choose the file</span>
+    <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    <div class="reassure">🔒 The file stays on this computer. Nothing is uploaded: this page cannot connect to the internet at all.</div>
+  </label>
+
+  <div id="status" aria-live="polite"></div>
+
+  <section id="results" class="hidden">
+    <h2>2 · What was found</h2>
+    <div id="columns"></div>
+    <dl class="stats" id="stats"></dl>
+    <h3>Quality report</h3>
+    <p class="muted">Click a heading to open its list. <em>Row id</em> is the sighting's number in the
+      data; <em>Excel row</em> is the row to look at in the spreadsheet. Nothing here blocks the
+      download; orange items are worth a look before the next export.</p>
+    <div id="quality"></div>
+  </section>
+
+  <section id="download-section" class="hidden">
+    <h2>3 · Download</h2>
+    <p><button class="btn" id="download" disabled>Download sightings.json</button>
+      <span class="muted" id="download-note"></span></p>
+  </section>
+
+  <section id="next" class="hidden">
+    <h2>4 · Upload to GitHub</h2>
+    <div class="card">
+      <ol>
+        <li>Find the downloaded file. <strong>It must be called exactly <code>sightings.json</code>.</strong>
+          If your browser saved it as <code>sightings (1).json</code> or similar (because an older one was already in
+          your Downloads folder), rename it to <code>sightings.json</code> first, or the site build will stop.</li>
+        <li id="gh-link-item">On GitHub, open the repository's <code>data</code> folder and click
+          <strong>Add file → Upload files</strong>.</li>
+        <li>Drag <code>sightings.json</code> in. GitHub replaces the old one.</li>
+        <li>Leave “Commit directly to the <code>master</code> branch” selected and click <strong>Commit changes</strong>.</li>
+        <li>That's it. The map on the website shows the new data within a few minutes. To watch progress, open the
+          repository's <strong>Actions</strong> tab: a green tick means it's published.</li>
+      </ol>
+      <p class="banner bad" style="margin-bottom:0"><strong>Never upload the <code>.xlsx</code> spreadsheet to GitHub.</strong>
+        It contains reporters' names and email addresses, and the repository is public. Only <code>sightings.json</code> goes there.</p>
+    </div>
+  </section>
+
+  <p class="muted" style="margin-top:40px">Help: see the README on the repository's GitHub page, section
+    “Updating the data”.</p>
+</main>
+
+<script>/*INJECT:SHEETJS*/</script>
+<script>/*INJECT:CLEAN*/</script>
+<script type="application/json" id="park-data">/*INJECT:PARK*/</script>
+<script>
+(function () {
+"use strict";
+var PARK = JSON.parse(document.getElementById("park-data").textContent);
+var $ = function (id) { return document.getElementById(id); };
+var esc = function (s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+};
+var excelRow = function (id) { return id + 2; };   // row 1 is the header
+var output = null;
+
+/* ---------- direct link to GitHub's upload page, worked out from this page's
+   own address (…github.io/<repo>/update.html), so nothing is hard-coded and it
+   keeps working if the repository moves to another account. ---------- */
+(function () {
+  var m = /^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname);
+  var repo = location.pathname.split("/").filter(Boolean)[0];
+  if (m && repo && repo !== "update.html") {
+    var url = "https://github.com/" + m[1] + "/" + repo + "/upload/master/data";
+    $("gh-link-item").innerHTML = 'Open <a href="' + esc(url) + '" target="_blank" rel="noopener">the upload page for the ' +
+      '<code>data</code> folder on GitHub</a> (sign in if asked). Or go to the repository, open <code>data</code>, ' +
+      'and click <strong>Add file → Upload files</strong>.';
+  }
+})();
+
+function step(n) {
+  [].forEach.call(document.querySelectorAll("#steps li"), function (li) {
+    li.classList.toggle("now", Number(li.getAttribute("data-step")) === n);
+  });
+}
+step(1);
+
+function banner(kind, title, html) {
+  return '<div class="banner ' + kind + '"><h3>' + esc(title) + "</h3>" + (html || "") + "</div>";
+}
+function list(items) { return "<ul>" + items.map(function (i) { return "<li>" + i + "</li>"; }).join("") + "</ul>"; }
+
+function table(cols, rows) {
+  if (!rows.length) return '<p class="muted">None.</p>';
+  return "<table><thead><tr>" + cols.map(function (c) { return "<th>" + esc(c[0]) + "</th>"; }).join("") +
+    "</tr></thead><tbody>" + rows.map(function (r) {
+      return "<tr" + (r._cls ? ' class="' + r._cls + '"' : "") + ">" + cols.map(function (c) {
+        var v = c[1](r);
+        return "<td" + (c[2] ? ' class="num"' : "") + ">" + (v == null || v === "" ? '<span class="muted">—</span>' : esc(v)) + "</td>";
+      }).join("") + "</tr>";
+    }).join("") + "</tbody></table>";
+}
+var ID = ["Row id", function (r) { return r.id; }, true];
+var XROW = ["Excel row", function (r) { return r.id == null ? null : excelRow(r.id); }, true];
+var LOC = ["Location", function (r) { return r.location; }];
+var DATE = ["Date", function (r) { return r.date; }, true];
+
+function section(title, items, body, opts) {
+  opts = opts || {};
+  var warn = opts.warn && items > 0;
+  return '<details class="q' + (warn ? " warn" : "") + '"' + (warn ? " open" : "") + "><summary>" +
+    '<span class="n">' + items + "</span><span>" + esc(title) + "</span>" +
+    '<span class="tag">' + (warn ? "Check" : "") + "</span></summary>" +
+    '<div class="body">' + (opts.help ? '<p class="muted">' + opts.help + "</p>" : "") + body + "</div></details>";
+}
+
+/* ---------- rendering a successful run ---------- */
+function render(out, file) {
+  var q = out.quality, s = Clean.summary(out);
+
+  $("columns").innerHTML = banner("ok", "All " + Clean.EXPECTED_COLUMNS.length + " expected columns are present",
+    '<p class="muted" style="margin:0">Read <strong>' + esc(file.name) + "</strong>: " +
+    out.source_rows.toLocaleString() + " rows of sightings." +
+    (out.blankRows && out.blankRows.length ? " " + out.blankRows.length + " completely blank row(s) skipped (Excel rows " +
+      out.blankRows.map(excelRow).join(", ") + ")." : "") + "</p>");
+
+  var stats = [
+    ["Records", s.records], ["With coordinates", s.with_coords], ["Unresolved coords", s.unresolved],
+    ["Missing coords", s.missing_coords], ["Missing date", s.missing_date],
+    ["Dropped pre-" + Clean.PROJECT_START_YEAR, s.dropped_pre_start],
+    ["Peninsula", s.peninsula], ["Elsewhere in SA", s.elsewhere],
+    ["In park (TMNP)", s.in_park], ["Outside park", s.outside_park],
+    ["Activity values", s.activity_before + " → " + s.activity_after],
+    ["Collision groups", s.collision_groups]
+  ];
+  $("stats").innerHTML = stats.map(function (x) {
+    return '<div class="stat"><dt>' + esc(x[0]) + "</dt><dd>" +
+      esc(typeof x[1] === "number" ? x[1].toLocaleString() : x[1]) + "</dd></div>";
+  }).join("");
+
+  var badFixes = q.location_fixes.filter(function (f) { return f.status !== "applied"; });
+  var html = "";
+
+  html += section(badFixes.length ? "Location fixes, some not applied" : "Location fixes applied",
+    q.location_fixes.length,
+    table([
+      ["Typed location", function (f) { return '"' + f.location + '"'; }],
+      ["Date", function (f) { return f.date; }, true],
+      ["Time", function (f) { return f.time || "(empty)"; }, true],
+      ["Corrected to", function (f) { return f.fix; }],
+      ["Result", function (f) {
+        return f.status === "applied" ? "Applied to row " + f.rows[0] + " (Excel row " + excelRow(f.rows[0]) + ")"
+             : f.status === "no_match" ? "No row matches: not applied"
+             : "Matches " + f.rows.length + " rows (" + f.rows.join(", ") + "): not applied";
+      }]
+    ], q.location_fixes),
+    { warn: badFixes.length > 0,
+      help: "Known typos in the spreadsheet, fixed automatically. Each fix finds its row by date, time and the location as typed. " +
+            "If a fix no longer matches exactly one row, it is skipped: either the typo was corrected in the spreadsheet (good, the fix can be removed) or the row changed. See the README." });
+
+  html += section("Activity values not recognised", q.unmapped_activities.length,
+    table([["Activity as typed", function (u) { return u.value; }],
+           ["Reports", function (u) { return u.count; }, true],
+           ["Row ids", function (u) { return u.rows.slice(0, 12).join(", ") + (u.rows.length > 12 ? " …" : ""); }, true]],
+      q.unmapped_activities),
+    { warn: true,
+      help: "These don't match any known activity, so they appear on the map as typed, as a category of their own. " +
+            "A typo such as “Walkng” should be added to the activity list so it merges with “Walking” (see the README)." });
+
+  html += section("Coordinates that could not be placed", q.unresolved_coords.length,
+    table([["Row id", function (u) { return u.row; }, true], ["Excel row", function (u) { return excelRow(u.row); }, true],
+           LOC], q.unresolved_coords),
+    { warn: true, help: "These rows have coordinates, but no reading of them falls in South Africa. They are left off the map. Check the Latitude and Longitude cells." });
+
+  html += section("Missing coordinates", q.missing_coords.length, table([ID, XROW, LOC, DATE], q.missing_coords),
+    { help: "No coordinates in the spreadsheet. Kept in the counts but not shown on the map." });
+
+  html += section("Missing date", q.missing_date.length, table([ID, XROW, LOC], q.missing_date),
+    { help: "No date in the spreadsheet. Kept, but left out of the date charts." });
+
+  var collRows = [];
+  q.coordinate_collisions.forEach(function (g, gi) {
+    g.rows.forEach(function (r, i) {
+      collRows.push({ _cls: i === 0 && gi > 0 ? "group-start" : "", group: i === 0 ? (g.axis === "lat" ? "Latitude " : "Longitude ") + g.value : "",
+                      id: r.id, location: r.location, date: r.date, lat: r.lat, lon: r.lon });
+    });
+  });
+  html += section("Coordinate collisions", q.coordinate_collisions.length,
+    table([["Shared value", function (r) { return r.group; }, true], ID, XROW, LOC, DATE,
+           ["Lat", function (r) { return r.lat; }, true], ["Lon", function (r) { return r.lon; }, true]], collRows),
+    { help: "Groups of rows sharing a latitude or longitude to six decimals with an unrelated sighting: almost certainly a copy-paste slip. They are published as recorded and described in the map's Data notes. Fix the spreadsheet if you can tell which row is wrong." });
+
+  html += section("Dropped: dated before " + Clean.PROJECT_START_YEAR, q.dropped_before_project_start.length,
+    table([ID, XROW, LOC, DATE], q.dropped_before_project_start),
+    { help: "The project began collecting sightings in " + Clean.PROJECT_START_YEAR + ". Earlier dates are left out; check none is a mistyped year." });
+
+  $("quality").innerHTML = html;
+
+  var warnings = [];
+  if (badFixes.length) warnings.push(badFixes.length + " location fix(es) not applied");
+  if (q.unmapped_activities.length) warnings.push(q.unmapped_activities.length + " activity value(s) not recognised");
+  if (q.unresolved_coords.length) warnings.push(q.unresolved_coords.length + " row(s) with coordinates that could not be placed");
+  $("status").innerHTML = warnings.length
+    ? banner("warn", "Ready to download, with things worth checking",
+        list(warnings.map(esc)) + '<p style="margin:8px 0 0">They are highlighted below. You can still download and publish; ' +
+        "the README explains what each one means.</p>")
+    : banner("ok", "Ready to download", '<p style="margin:0">No contact details remain in the output, and nothing needs checking.</p>');
+
+  $("results").classList.remove("hidden");
+  $("download-section").classList.remove("hidden");
+  $("next").classList.remove("hidden");
+  $("download").disabled = false;
+  $("download-note").textContent = Math.round(Clean.serialize(out).length / 1024) + " KB · " +
+    s.records.toLocaleString() + " records";
+  step(2);
+}
+
+/* ---------- errors, in plain English ---------- */
+function where(w) {
+  return w.map(function (h) {
+    return h.id == null ? "the quality report"
+      : "row " + h.id + " (Excel row " + excelRow(h.id) + "), " + fieldName(h.field) + (h.value ? ": " + quote(h.value) : "");
+  });
+}
+function quote(s) { return "“" + esc(s) + "”"; }
+function fieldName(f) {
+  return { comments: "Comments column", response: "Caracal Response column", location: "Location column",
+           tag_colour: "Tag Colour column", caracal_id: "Caracal ID column", activity: "Activity column" }[f] || f;
+}
+
+function showError(err, file) {
+  var d = err.details || {};
+  var html;
+  switch (err.code) {
+    case "NOT_XLSX":
+      html = banner("bad", "This file couldn't be read as a spreadsheet",
+        "<p>Make sure it is the Excel export (ending in <code>.xlsx</code>), not a CSV, PDF or a shortcut to the file.</p>" +
+        '<p class="muted mono">' + esc(d.reason || "") + "</p>");
+      break;
+    case "MISSING_COLUMNS":
+      html = banner("bad", "Some columns are missing",
+        "<p>Every one of these columns must be in the first sheet, with these exact headings in the first row:</p>" +
+        list(d.missing.map(function (c) { return "<strong>" + esc(c) + "</strong> is missing"; })) +
+        '<p style="margin-top:8px">Columns found: ' + (d.found.length ? d.found.map(esc).join(", ") : "none") + "</p>" +
+        "<p>Check that the whole sheet was exported, and that no heading was renamed. Extra columns are fine.</p>");
+      break;
+    case "PII_EMAIL":
+      html = banner("bad", "Stopped: an email address would be published",
+        "<p>Nothing was produced. Email addresses inside comments are normally hidden automatically, but this one is somewhere that isn't:</p>" +
+        list(where(d.where || []).concat((d.found || []).map(function (f) { return "Found: " + quote(f); }))) +
+        "<p style=\"margin-top:8px\">Fix it in the spreadsheet (delete or reword the address in that cell), save, and drop the file in again.</p>");
+      break;
+    case "PII_CONTACT":
+      html = banner("bad", "Stopped: a reporter's name or email would be published",
+        "<p>Nothing was produced. Text from the <strong>Contact Name</strong> or <strong>Contact Email</strong> column appears elsewhere in the data:</p>" +
+        list(where(d.where || [])) +
+        "<p style=\"margin-top:8px\">Full names (two or more words) are hidden automatically in comments, but a one-word name, or a name in another column such as Location, is not. " +
+        "Edit that cell in the spreadsheet, save, and drop the file in again. If the match is a common word that only happens to be someone's contact name, change the Contact Name cell to the full name.</p>");
+      break;
+    case "NO_CRYPTO":
+      html = banner("bad", "This browser can't run the updater here", "<p>" + esc(err.message) + "</p>");
+      break;
+    default:
+      html = banner("bad", "Something went wrong",
+        "<p>The file could not be processed. Nothing was produced. Please send this message to Wolfgang:</p>" +
+        '<p class="mono">' + esc(err && err.message || err) + "</p>");
+  }
+  $("status").innerHTML = html;
+  step(1);
+}
+
+/* ---------- the run ---------- */
+function reset() {
+  output = null;
+  $("download").disabled = true;
+  ["results", "download-section", "next"].forEach(function (id) { $(id).classList.add("hidden"); });
+  $("status").innerHTML = "";
+}
+
+function handle(file) {
+  if (!file) return;
+  reset();
+  if (!/\.xlsx$/i.test(file.name)) {
+    $("status").innerHTML = banner("bad", "That isn't an .xlsx file",
+      "<p>You chose <strong>" + esc(file.name) + "</strong>. Drop the Excel export, ending in <code>.xlsx</code>.</p>");
+    return;
+  }
+  $("status").innerHTML = banner("ok", "Reading " + file.name + " …");
+  var reader = new FileReader();
+  reader.onerror = function () { showError({ message: "The file could not be opened." }, file); };
+  reader.onload = function () {
+    // let the "Reading" banner paint before the work starts
+    setTimeout(function () {
+      Clean.processWorkbook(XLSX, reader.result, PARK).then(function (out) {
+        output = out;
+        render(out, file);
+      }, function (err) { showError(err, file); });
+    }, 30);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+$("file").addEventListener("change", function (e) { handle(e.target.files[0]); e.target.value = ""; });
+var drop = $("drop");
+["dragenter", "dragover"].forEach(function (t) {
+  drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add("over"); });
+});
+["dragleave", "drop"].forEach(function (t) {
+  drop.addEventListener(t, function () { drop.classList.remove("over"); });
+});
+drop.addEventListener("drop", function (e) { e.preventDefault(); handle(e.dataTransfer.files[0]); });
+// a file dropped anywhere else would make the browser navigate away to it
+window.addEventListener("dragover", function (e) { e.preventDefault(); });
+window.addEventListener("drop", function (e) { e.preventDefault(); });
+
+$("download").addEventListener("click", function () {
+  if (!output) return;
+  var blob = new Blob([Clean.serialize(output)], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "sightings.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  step(4);
+});
+
+if (!(window.crypto && window.crypto.subtle)) {
+  $("status").innerHTML = banner("bad", "This browser can't run the updater from here",
+    "<p>The anonymous reporter codes need the browser's built-in cryptography, which it only allows on secure (https) pages. " +
+    "Open the updater from its web address rather than as a file on your computer, or try an up-to-date Chrome, Edge, Firefox or Safari.</p>");
+  $("file").disabled = true;
+}
+})();
+</script>
+</html>

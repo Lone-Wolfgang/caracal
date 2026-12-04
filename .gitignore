@@ -6,3 +6,5 @@ build/.cache/
 *.xlsx
 *.xls
 *.csv
+# the one exception: invented test data (no real people), see test/fixtures/make_fixture.py
+!test/fixtures/synthetic.xlsx

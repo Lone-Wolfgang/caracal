@@ -28,7 +28,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir _site
-          cp caracal.html caracal-mobile.html _site/
+          cp caracal.html caracal-mobile.html update.html _site/
           cat > _site/index.html <<'EOF'
           <!doctype html>
           <meta charset="utf-8">

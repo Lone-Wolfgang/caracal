@@ -6,6 +6,8 @@ var Core = (function () {
 
 var ALL  = JSON.parse(document.getElementById("sightings-data").textContent);
 var BASE = JSON.parse(document.getElementById("basemap-data").textContent);
+// the cleaner's quality report, from the same sightings.json as ALL
+var QUALITY = JSON.parse(document.getElementById("quality-data").textContent);
 
 var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 var css = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); };
@@ -667,34 +669,111 @@ function encTiles(rows) {
 }
 
 /* ---------------- data notes ---------------- */
+/* Every count in the notes is worked out from ALL or QUALITY, so they stay
+   right after each data refresh. */
+var WORDS = ["zero","one","two","three","four","five","six","seven","eight","nine","ten",
+  "eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen",
+  "nineteen","twenty"];
+function inWords(n) { return n < WORDS.length ? WORDS[n] : n.toLocaleString(); }
+function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+function plural(n, one, many) { return n === 1 ? one : many; }
+
+/* How large a share of reports is, in words: "one report in fifty",
+   "just under half", "about a third". Returns the phrase and whether it
+   reads as one report (singular verb) or as many. */
+function sharePhrase(k, n) {
+  if (!k || !n) return null;
+  var p = k / n;
+  if (p < 0.2) {
+    // "one report in fifty": the nearest round number, on a log scale
+    var nice = [[5, "five"], [10, "ten"], [20, "twenty"], [25, "twenty-five"], [50, "fifty"],
+                [100, "a hundred"], [200, "two hundred"], [500, "five hundred"], [1000, "a thousand"]];
+    var best = nice.reduce(function (a, b) {
+      return Math.abs(Math.log(b[0] * p)) < Math.abs(Math.log(a[0] * p)) ? b : a;
+    });
+    return { subject: "about one report in " + best[1], lone: true };
+  }
+  var fr = [[1/4, "a quarter"], [1/3, "a third"], [1/2, "half"], [2/3, "two thirds"],
+            [3/4, "three quarters"], [1, "all"]];
+  var f = fr.reduce(function (a, b) { return Math.abs(b[0] - p) < Math.abs(a[0] - p) ? b : a; });
+  var d = p - f[0];
+  var subject = Math.abs(d) > 0.06 ? Math.round(p * 100) + "%"
+              : Math.abs(d) <= 0.01 ? (f[1] === "all" ? "all" : "about " + f[1])
+              : (d < 0 ? "just under " : "just over ") + f[1];
+  return { subject: subject, lone: false };
+}
+
+function collisionNote() {
+  var C = QUALITY.coordinate_collisions;
+  if (!C.length) return "";
+  var ids = {};
+  C.forEach(function (g) { g.rows.forEach(function (r) { ids[r.id] = 1; }); });
+  var nRows = Object.keys(ids).length;
+  // one known case, described specifically while it is still in the data
+  var kloof = C.some(function (g) {
+    return g.axis === "lat" &&
+      g.rows.some(function (r) { return /Kloof R/i.test(r.location || ""); }) &&
+      g.rows.some(function (r) { return /Langebaan/i.test(r.location || ""); });
+  });
+  return "<li><strong>" + cap(inWords(C.length)) + plural(C.length, " group", " groups") + " of rows, " +
+    nRows + " in all, " + plural(C.length, "shares", "share") +
+    " a coordinate to six decimal places with an unrelated sighting</strong> — the signature of a copy-paste while the data was entered. " +
+    (kloof
+      ? "One is certain: a sighting on Kloof Road in Cape Town carries the latitude of a Langebaan report entered just before it, and plots about 90&nbsp;km off. For the rest there is no way"
+      : "There is no way") +
+    " to tell which row of a pair is wrong without geocoding every place name, so they are flagged here and left as recorded rather than quietly rewritten.</li>";
+}
+
+function missingNotes() {
+  var n = ALL.length;
+  var noCoord = ALL.filter(function (r) { return r.lat == null; }).length;
+  var noDate = ALL.filter(function (r) { return !r.date; }).length;
+  var early = QUALITY.dropped_before_project_start.length;
+  var noTime = sharePhrase(ALL.filter(function (r) { return r.time == null; }).length, n);
+  var noPeople = sharePhrase(ALL.filter(function (r) { return r.people == null; }).length, n);
+  var li = [];
+  if (noCoord) li.push(noCoord + plural(noCoord, " report has", " reports have") + " no coordinates and never " + plural(noCoord, "appears", "appear") + " on the map.");
+  if (noDate) li.push(noDate + plural(noDate, " report has", " reports have") + " no date.");
+  if (early) li.push(cap(inWords(early)) + plural(early, " report", " reports") + " dated before 2015, when the project began collecting sightings, " + plural(early, "is", "are") + " left out.");
+  var t = noTime && (noTime.lone ? cap(noTime.subject) + " has no recorded time"
+                                 : cap(noTime.subject) + " of reports have no recorded time");
+  var pp = noPeople && (noPeople.lone ? noPeople.subject + " does not say how many people were present"
+                                      : noPeople.subject + " do not say how many people were present");
+  if (t && pp) li.push(t + ", and " + pp + ".");
+  else if (t) li.push(t + ".");
+  else if (pp) li.push(cap(pp) + ".");
+  return li.length ? "<h3>What is missing</h3><ul><li>" + li.join("</li><li>") + "</li></ul>" : "";
+}
+
 /* o.animals names the individuals view; o.tally says whether a reporter
    count is on screen for the privacy note to point at */
 function notesHTML(o) {
   o = o || {};
   var animals = o.animals || "Known animals";
-  var noCoord = ALL.filter(function (r) { return r.lat == null; }).length;
-  var noDate = ALL.filter(function (r) { return !r.date; }).length;
   var pen = ALL.filter(function (r) { return r.peninsula; }).length;
   var out = ALL.filter(function (r) { return r.lat != null && !r.peninsula; }).length;
+  var placed = ALL.filter(function (r) { return r.lat != null; }).length;
+  var unplaced = QUALITY.unresolved_coords.length;
+  var collars = ALL.filter(function (r) { return r.collar; }).length;
+  var collisions = collisionNote();
   return "<h3>Where this comes from</h3><p>" + ALL.length.toLocaleString() +
     " public caracal sighting reports from South Africa, " + fmtDate(ALL.map(function (r) { return r.date; }).filter(Boolean).sort()[0]) +
     " to " + fmtDate(LATEST) + ". " + pen.toLocaleString() + " fall on the Cape Peninsula and around greater Cape Town; " +
     out + " are scattered across the rest of the country, from the West Coast and Cederberg to the Garden Route and KwaZulu-Natal.</p>" +
 
     "<h3>Corrections applied to the source data</h3>" +
-    "<p>Three problems were found in the spreadsheet and handled before anything was plotted. They are listed here because they change where points land.</p><ul>" +
-    "<li><strong>The latitude and longitude columns were swapped.</strong> The column headed <code>Latitude</code> held values near 18.4 (a longitude) and <code>Longitude</code> held values near −34.0. This was true of every row but two, which were entered the correct way round — and one of those also had both signs flipped. Rather than assume one rule, each row's pair is tested against South Africa's bounds and the reading that fits is used. All 1,637 rows carrying coordinates resolve unambiguously.</li>" +
-    "<li><strong>Observer activity had 26 spellings of about 10 things</strong> — case variants, typos such as &ldquo;Cyling&rdquo;, and synonyms such as &ldquo;Riding&rdquo; against &ldquo;Horseback Riding&rdquo;. These are merged; no report lost its activity in the process.</li>" +
-    "<li><strong>Eleven groups of rows, 20 in all, share a coordinate to six decimal places with an unrelated sighting</strong> — the signature of a copy-paste while the data was entered. One is certain: a sighting on Kloof Road in Cape Town carries the latitude of a Langebaan report entered just before it, and plots about 90&nbsp;km off. For the rest there is no way to tell which row of a pair is wrong without geocoding every place name, so they are flagged here and left as recorded rather than quietly rewritten.</li></ul>" +
+    "<p>" + (collisions ? "Three" : "Two") + " problems were found in the spreadsheet and handled before anything was plotted. They are listed here because they change where points land.</p><ul>" +
+    "<li><strong>The latitude and longitude columns were swapped.</strong> The column headed <code>Latitude</code> held values near 18.4 (a longitude) and <code>Longitude</code> held values near −34.0. This was true of every row but two, which were entered the correct way round — and one of those also had both signs flipped. Rather than assume one rule, each row's pair is tested against South Africa's bounds and the reading that fits is used. " +
+    (unplaced
+      ? placed.toLocaleString() + " rows carrying coordinates resolve unambiguously; " + unplaced + plural(unplaced, " fits", " fit") + " no reading and " + plural(unplaced, "is", "are") + " left off the map."
+      : "All " + placed.toLocaleString() + " rows carrying coordinates resolve unambiguously.") + "</li>" +
+    "<li><strong>Observer activity had " + QUALITY.activity_values_before + " spellings of " + QUALITY.activity_values_after + " things</strong> — case variants, typos such as &ldquo;Cyling&rdquo;, and synonyms such as &ldquo;Riding&rdquo; against &ldquo;Horseback Riding&rdquo;. These are merged; no report lost its activity in the process.</li>" +
+    collisions + "</ul>" +
 
-    "<h3>What is missing</h3><ul>" +
-    "<li>" + noCoord + " reports have no coordinates and never appear on the map.</li>" +
-    "<li>" + noDate + " report has no date.</li>" +
-    "<li>Three reports dated before 2015, when the project began collecting sightings, are left out.</li>" +
-    "<li>About one report in fifty has no recorded time, and just under half do not say how many people were present.</li></ul>" +
+    missingNotes() +
 
     "<h3>Reading the individual trails</h3>" +
-    "<p>On the " + animals + " view a hairline is drawn between two consecutive reports of the same cat only when they fall less than three weeks apart. Even then it is a straight line between two places the animal happened to be seen, not a route anyone observed &mdash; these are chance public sightings, not telemetry. Only six records in the whole dataset come from a radio collar.</p>" +
+    "<p>On the " + animals + " view a hairline is drawn between two consecutive reports of the same cat only when they fall less than three weeks apart. Even then it is a straight line between two places the animal happened to be seen, not a route anyone observed &mdash; these are chance public sightings, not telemetry. Only " + inWords(collars) + plural(collars, " record", " records") + " in the whole dataset " + plural(collars, "comes", "come") + " from a radio collar.</p>" +
 
     "<h3>How to read the counts</h3>" +
     "<p>This is opportunistic citizen-science data, not a survey. A point marks <em>a person who saw a caracal and chose to report it</em> — so the map reflects where people walk, drive and cycle as much as where caracals are. The steep growth in reports after 2015 tracks the project's public profile, not a population boom, and " +
@@ -707,7 +786,7 @@ function notesHTML(o) {
 }
 
 return {
-  ALL: ALL, BASE: BASE, MONTHS: MONTHS, Y0: Y0, Y1: Y1, LATEST: LATEST,
+  ALL: ALL, BASE: BASE, QUALITY: QUALITY, MONTHS: MONTHS, Y0: Y0, Y1: Y1, LATEST: LATEST,
   PARTIAL_YEAR: PARTIAL_YEAR, ACTS: ACTS, CATS: CATS, S: S,
   css: css, SEQ: SEQ, ORD: ORD, pad2: pad2, fmtDate: fmtDate, esc: esc,
   actsOn: actsOn, pass: pass, isDefault: isDefault, activeCount: activeCount,
